@@ -432,6 +432,17 @@ El volumen de salida se configura cerca del limite PCM de 16 bits (`32000`) y la
 
 Desde `v0.9-128i80t-touch-fix`, el touch CST816 se consulta directamente cada 20 ms y no depende solamente del pulso `P0` del TCA6408. La lectura usa el bloque completo `0x01..0x06`: gesto, cantidad de dedos y coordenadas. Serial muestra `PRESSED/RELEASED`, `points`, `X`, `Y`, gesto y estado de `TCA_P0`.
 
+Desde `v1.4-128i80t-full-touch-integrated`, la prueba completa usa la misma
+secuencia validada por `esp32s3_128i80t_touch_only`: captura la interrupcion
+compartida en `GPIO45`, lee primero el reporte CST816S y despues consulta el
+TCA6408. El toque se considera activo con coordenadas validas y `points > 0` o
+evento CST816S `DOWN/CONTACT`, lo que cubre controladores que mantienen
+`points=0`.
+
+Desde `v1.5-128i80t-touch-poll-first`, el sondeo periodico del CST816S tambien
+se ejecuta antes de leer el TCA6408. Esto evita perder el reporte tactil cuando
+las tareas de pantalla, SD o audio retrasan la atencion de la interrupcion.
+
 Desde `v0.7-128i80t-rgb`, el test tambien controla los dos LEDs RGB WS2812 integrados:
 
 - Datos WS2812: `GPIO46`.

@@ -9,7 +9,7 @@
 #include "esp32-hal-psram.h"
 #include <math.h>
 
-#define TEST_VERSION "v1.3-128i80t-touch-read-first"
+#define TEST_VERSION "v1.5-128i80t-touch-poll-first"
 
 // =========================
 // I80 GC9A01 display
@@ -501,7 +501,13 @@ bool readTouch(
   // The vendor sample mirrors X because of the panel mounting orientation.
   *x = rawX <= 255 ? 255 - rawX : rawX;
   *y = rawY;
-  *pressed = *points > 0 && *x < 240 && *y < 240;
+  bool validCoordinate = *x < 240 && *y < 240;
+
+  // This is the same detection used by the working touch-only test.
+  // Some CST816S units report event correctly while points remains zero.
+  *pressed =
+    validCoordinate &&
+    (*points > 0 || *event == 0 || *event == 2);
 
   return true;
 }
@@ -1077,6 +1083,8 @@ void setup()
 
 void loop()
 {
+  uint32_t now = millis();
+
   // CST816S may expose its I2C report only briefly after IRQ. Read it before
   // accessing TCA6408, because reading the expander can clear the shared IRQ.
   bool sharedIrqPending = tcaIrqPending;
@@ -1089,7 +1097,9 @@ void loop()
   uint8_t touchPoints = 0;
   uint8_t touchEvent = 3;
 
-  if (touchOk && sharedIrqPending) {
+  bool earlyTouchPollDue = now - lastTouchPollMs >= 20;
+  if (touchOk && (sharedIrqPending || earlyTouchPollDue)) {
+    lastTouchPollMs = now;
     earlyTouchRead = readTouch(
       &touchX,
       &touchY,
@@ -1172,13 +1182,10 @@ void loop()
     }
   }
 
-  uint32_t now = millis();
   bool touchInterrupt =
     touchP0Event ||
     isTcaLow(lastTcaInput, TCA_TOUCH_INT_BIT);
-  if (touchOk &&
-      (earlyTouchRead || touchInterrupt || now - lastTouchPollMs >= 20)) {
-    lastTouchPollMs = now;
+  if (touchOk && (earlyTouchRead || touchInterrupt)) {
     bool touchReadOk = earlyTouchRead;
     if (!touchReadOk) {
       touchReadOk = readTouch(
@@ -1197,15 +1204,6 @@ void loop()
         validCoordinate &&
         (abs((int)touchX - (int)lastTouchX) >= 2 ||
         abs((int)touchY - (int)lastTouchY) >= 2);
-
-      // Some CST816 variants report valid coordinates while the finger-count
-      // nibble remains zero. Accept the TCA interrupt or a DOWN/CONTACT event
-      // with a changed coordinate as a fallback.
-      if (!touchPressed && validCoordinate) {
-        touchPressed =
-          touchInterrupt ||
-          (touchEvent != 1 && coordinateMoved);
-      }
 
       bool coordinateChanged =
         touchPressed &&
